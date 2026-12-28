@@ -29,6 +29,34 @@ jobs:
           git -c user.name=build -c user.email=build@example.invalid cherry-pick -n 963bb456041407535948aed989185cce8c129073
           git diff --cached --check
           test "$(git write-tree)" = d0cd2c2e600fa046902ef42b20ec222ef03813ad
+          git apply --index <<'PATCH'
+          diff --git a/Sources/DeveloperPortal/Authentication.swift b/Sources/DeveloperPortal/Authentication.swift
+          index 544acf8..aa6b411 100644
+          --- a/Sources/DeveloperPortal/Authentication.swift
+          +++ b/Sources/DeveloperPortal/Authentication.swift
+          @@ -309,6 +309,7 @@ public extension DeveloperPortal {
+                   var headers: [String: String] = [
+                       "Content-Type": "text/x-xml-plist",
+                       "X-MMe-Client-Info": anisetteData.clientInfo,
+          +            "X-Apple-I-SRL-NO": anisetteData.serialNumber,
+                       "Accept": "*/*",
+                       "User-Agent": h.grandSlam.userAgent,
+                       "Connection": "close"
+          diff --git a/Tests/SideSignTests/GrandSlamHeadersTests.swift b/Tests/SideSignTests/GrandSlamHeadersTests.swift
+          index adecfb6..53ac0aa 100644
+          --- a/Tests/SideSignTests/GrandSlamHeadersTests.swift
+          +++ b/Tests/SideSignTests/GrandSlamHeadersTests.swift
+          @@ -51,6 +51,7 @@ struct GrandSlamHeadersTests {
+                       anisetteData: sampleAnisetteData()
+                   )
+                   #expect(request.url == Constants.URLs.grandSlamAuth)
+          +        #expect(request.value(forHTTPHeaderField: "X-Apple-I-SRL-NO") == sampleAnisetteData().serialNumber)
+                   #expect(request.value(forHTTPHeaderField: "X-Apple-I-Client-Bundle-Id") == "com.SideStore.SideStore")
+                   #expect(request.value(forHTTPHeaderField: "X-Apple-Client-App-Name") == "SideStore")
+               }
+          PATCH
+          test "$(git write-tree)" = f0e90cd90ee7284e9132559936e715dffb9ddf55
+          git diff --cached --check
           git diff --cached --stat
       - name: Prepare Xcode
         run: |
@@ -37,6 +65,14 @@ jobs:
           done
           xcodebuild -version
           brew install ldid
+      - name: Run offline header tests
+        working-directory: source/Dependencies/SideSign
+        run: |
+          swift test --filter GrandSlamHeadersTests > "$RUNNER_TEMP/test.log" 2>&1 || {
+            tail -25 "$RUNNER_TEMP/test.log" | cut -c1-280
+            exit 1
+          }
+          tail -14 "$RUNNER_TEMP/test.log"
       - name: Build iPhone archive
         working-directory: source
         run: |
