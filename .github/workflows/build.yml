@@ -1,0 +1,58 @@
+name: SideStore iOS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 55
+    env:
+      CHANNEL: stable
+      UPSTREAM_CHANNEL: ""
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - name: Fetch and validate the stable sources
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/SideStore/SideStore.git
+          git fetch --depth 1 origin 6032424a0e56c1c319762e786099bdd9186a238b
+          git checkout --detach FETCH_HEAD
+          git submodule update --init --recursive
+          cd Dependencies/SideSign
+          test "$(git rev-parse HEAD)" = a731c0d5a9a6617c7b385ae493e07ffb7f81cd5d
+          git fetch --depth 2 origin 963bb456041407535948aed989185cce8c129073
+          git -c user.name=build -c user.email=build@example.invalid cherry-pick -n 963bb456041407535948aed989185cce8c129073
+          git diff --cached --check
+          test "$(git write-tree)" = d0cd2c2e600fa046902ef42b20ec222ef03813ad
+          git diff --cached --stat
+      - name: Prepare Xcode
+        run: |
+          for app in /Applications/Xcode_26.4*.app; do
+            if [ -d "$app" ]; then sudo xcode-select -s "$app/Contents/Developer"; break; fi
+          done
+          xcodebuild -version
+          brew install ldid
+      - name: Build iPhone archive
+        working-directory: source
+        run: |
+          set -euo pipefail
+          make -B build > "$RUNNER_TEMP/archive.log" 2>&1 || {
+            grep -Ei 'error:|failed|fatal:' "$RUNNER_TEMP/archive.log" | cut -c1-500 | tail -80 || true
+            tail -35 "$RUNNER_TEMP/archive.log" | cut -c1-500
+            exit 1
+          }
+          make fakesign
+          make ipa > /dev/null
+          unzip -tq SideStore.ipa
+          shasum -a 256 SideStore.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SideStore-pr15
+          path: source/SideStore.ipa
+          retention-days: 2
+          if-no-files-found: error
